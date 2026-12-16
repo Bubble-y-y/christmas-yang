@@ -65,7 +65,7 @@
   .hud-tip { margin-top: 2vh; font-size: clamp(10px, 1.9vw, 13px); letter-spacing: 0.17em; color: rgba(255, 190, 212, 0.45); }
 
   .caption {
-    position: fixed; left: 0; right: 0; bottom: calc(3.6vh + env(safe-area-inset-bottom, 0px));
+    position: fixed; left: 0; right: 0; bottom: calc(2.6vh + env(safe-area-inset-bottom, 0px));
     z-index: 5; text-align: center; padding: 0 6vw; pointer-events: none;
     opacity: 0; transform: translateY(16px); transition: opacity 1.6s ease, transform 1.6s ease;
   }
@@ -78,7 +78,7 @@
     filter: drop-shadow(0 0 16px rgba(255, 78, 122, 0.55));
   }
   .cap-line {
-    margin-top: 1vh; font-size: clamp(10.5px, 2vw, 14px); letter-spacing: 0.14em; line-height: 1.9;
+    margin-top: 0.7vh; font-size: clamp(10px, 1.95vw, 13.5px); letter-spacing: 0.13em; line-height: 1.7;
     color: rgba(255, 208, 224, 0.86); text-shadow: 0 0 12px rgba(255, 80, 125, 0.4);
   }
   .cap-line.dim {
@@ -284,8 +284,8 @@
 
   /* ---------- 布局 ---------- */
   function layout() {
-    SBOX = Math.min(W * 0.30, H * 0.225);
-    BASEY = H * 0.755;
+    SBOX = Math.min(W * 0.34, H * 0.225);
+    BASEY = H * 0.715;
     SC = Math.min(H * 0.62, W * 1.04);
     CX = W / 2;
     CY = H * 0.36;
@@ -318,6 +318,8 @@
     if (cap) cap.classList.remove("on");
     var d = document.getElementById("capDim");
     if (d) d.style.opacity = "0";
+    var intro = document.getElementById("intro");
+    if (intro) intro.classList.remove("on");
     spawnHearts(px, py, 8, 0.9);
   }
 
@@ -397,6 +399,404 @@
     g.lineTo(x, y + r);
     g.quadraticCurveTo(x, y, x + r, y);
     g.closePath();
+  }
+
+
+  /* ---------- 微信对话框 + 消息成心 ---------- */
+  var MSGS = [
+    "好好吃饭", "记得吃早饭", "多喝热水", "注意保暖", "出门多穿点",
+    "别熬夜", "早点睡", "别总吃外卖", "天冷记得加衣", "路上小心",
+    "别太累", "记得休息", "照顾好自己", "睡前泡个脚", "少喝冰的",
+    "出门带伞", "别着凉", "多笑笑", "每天都开心", "我一直都在"
+  ];
+  var NMSG = MSGS.length;
+
+  var MSG_T0 = 2.95, MSG_GAP = 0.36;
+  var T_LAST_MSG = MSG_T0 + (NMSG - 1) * MSG_GAP;
+  var T_PHONE_OUT = T_LAST_MSG + 0.45;
+  var T_FLY0 = T_PHONE_OUT + 0.08, FLY_GAP = 0.09;
+  var FLY_FLY = 0.62, FLY_ORBIT = 1.90, FLY_MERGE = 1.50;
+  var T_RISE0 = T_FLY0 + (NMSG - 1) * FLY_GAP + FLY_FLY + FLY_ORBIT + FLY_MERGE + 0.15;
+  var T_BURST = T_RISE0 + 2.05;
+  var T_CAPTION = T_BURST + 0.50;
+
+  var CHAT_NAME = "•͈⚇•͈♡";
+  var FONT_SC = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", Arial, sans-serif';
+
+  function easeInOutCubic(v) {
+    return v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  }
+
+  function phoneMetrics() {
+    var pw = Math.min(W * 0.68, 292);
+    var ph = Math.min(H * 0.46, 404);
+    var cy = H * 0.405;
+    return { pw: pw, ph: ph, x: CX - pw / 2, y: cy - ph / 2, cx: CX, cy: cy };
+  }
+
+  var layCache = null, layKey = "";
+  function bubbleLayout() {
+    var key = W + "x" + H;
+    if (layCache && layKey === key) return layCache;
+    var m = phoneMetrics();
+    var fs = W < 520 ? 12.0 : 13.4;
+    ctx.font = "600 " + fs + "px " + FONT_SC;
+    var innerW = m.pw * 0.74;
+    var gap = fs * 0.62, bh = fs * 2.1;
+    var padT = m.ph * 0.19, padB = m.ph * 0.13;
+    var areaH = m.ph - padT - padB;
+    var total = NMSG * (bh + gap) - gap;
+    var scroll = Math.max(0, total - areaH);
+    var list = [];
+    for (var i = 0; i < NMSG; i++) {
+      var tw = ctx.measureText(MSGS[i]).width;
+      var bw = Math.min(innerW, tw + fs * 1.9);
+      list.push({
+        x: m.x + m.pw * 0.90 - bw,
+        y: m.y + padT + i * (bh + gap) - scroll,
+        w: bw, h: bh, fs: fs
+      });
+    }
+    layCache = { list: list, m: m, fs: fs, bh: bh, gap: gap, padT: padT, areaH: areaH, scroll: scroll };
+    layKey = key;
+    return layCache;
+  }
+
+  function drawPhone(t) {
+    var app = clamp01((t - 1.90) / 0.85);
+    if (app <= 0) return;
+    var outA = clamp01((t - T_PHONE_OUT) / 0.55);
+    var a = easeOutCubic(app) * (1 - outA);
+    if (a <= 0.01) return;
+
+    var L = bubbleLayout(), m = L.m;
+    var slide = (1 - easeOutCubic(app)) * 52;
+
+    // 已出现条数 → 面板内滚动
+    var showed = 0;
+    for (var s0 = 0; s0 < NMSG; s0++) if (t >= MSG_T0 + s0 * MSG_GAP) showed = s0 + 1;
+    var totalShown = showed * (L.bh + L.gap) - L.gap;
+    var dynScroll = Math.max(0, totalShown - L.areaH);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.translate(0, slide);
+
+    // 机身外发光
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = a * 0.45;
+    var og = ctx.createRadialGradient(m.cx, m.cy, m.pw * 0.1, m.cx, m.cy, m.pw * 1.05);
+    og.addColorStop(0, "rgba(255,110,155,0.30)");
+    og.addColorStop(0.55, "rgba(255,60,110,0.12)");
+    og.addColorStop(1, "rgba(255,30,80,0)");
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(m.cx, m.cy, m.pw * 1.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 机身（不透明）
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "rgba(11,5,9,0.97)";
+    roundRect(ctx, m.x, m.y, m.pw, m.ph, 18);
+    ctx.fill();
+    var inner = ctx.createLinearGradient(m.x, m.y, m.x, m.y + m.ph);
+    inner.addColorStop(0, "rgba(255,90,140,0.07)");
+    inner.addColorStop(0.5, "rgba(255,255,255,0.02)");
+    inner.addColorStop(1, "rgba(255,70,120,0.06)");
+    ctx.fillStyle = inner;
+    roundRect(ctx, m.x + 1, m.y + 1, m.pw - 2, m.ph - 2, 17);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,150,185,0.28)";
+    ctx.lineWidth = 1.1;
+    roundRect(ctx, m.x + 0.6, m.y + 0.6, m.pw - 1.2, m.ph - 1.2, 18);
+    ctx.stroke();
+
+    // 顶栏
+    var hh = m.ph * 0.15;
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    roundRect(ctx, m.x + 0.8, m.y + 0.8, m.pw - 1.6, hh, 17);
+    ctx.fill();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,190,210,0.5)";
+    ctx.font = "500 " + (L.fs * 0.72) + "px " + FONT_SC;
+    ctx.fillText("23:59", m.cx - m.pw * 0.35, m.y + hh * 0.62);
+    ctx.fillStyle = "rgba(255,236,243,0.94)";
+    ctx.font = "600 " + (L.fs * 1.08) + "px " + FONT_SC;
+    ctx.fillText(CHAT_NAME, m.cx, m.y + hh * 0.62);
+    ctx.strokeStyle = "rgba(255,150,185,0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(m.x + 1, m.y + hh);
+    ctx.lineTo(m.x + m.pw - 1, m.y + hh);
+    ctx.stroke();
+
+    // 气泡
+    for (var i = 0; i < NMSG; i++) {
+      var at = MSG_T0 + i * MSG_GAP;
+      if (t < at) continue;
+      var pop = clamp01((t - at) / 0.26);
+      var k = easeOutCubic(pop);
+      var b = L.list[i];
+      var by = m.y + L.padT + i * (L.bh + L.gap) - dynScroll;
+      if (by + b.h < m.y + hh + 2) continue;
+      if (by > m.y + m.ph - m.ph * 0.115 - 4) continue;
+
+      ctx.save();
+      ctx.globalAlpha = a * k;
+      var bcx = b.x + b.w / 2, bcy = by + b.h / 2;
+      ctx.translate(bcx, bcy);
+      ctx.scale(0.84 + 0.16 * k, 0.84 + 0.16 * k);
+      ctx.translate(-bcx, -bcy);
+
+      ctx.globalAlpha = a * k * 0.6;
+      ctx.fillStyle = "rgba(255,90,140,0.34)";
+      roundRect(ctx, b.x - 1.5, by - 1.5, b.w + 3, b.h + 3, b.h * 0.34 + 1.5);
+      ctx.fill();
+
+      ctx.globalAlpha = a * k * 0.95;
+      var bg = ctx.createLinearGradient(b.x, by, b.x + b.w, by + b.h);
+      bg.addColorStop(0, "rgba(255,132,170,0.97)");
+      bg.addColorStop(1, "rgba(238,60,110,0.94)");
+      ctx.fillStyle = bg;
+      roundRect(ctx, b.x, by, b.w, b.h, b.h * 0.34);
+      ctx.fill();
+
+      ctx.globalAlpha = a * k;
+      ctx.fillStyle = "rgba(255,251,253,0.98)";
+      ctx.font = "600 " + b.fs + "px " + FONT_SC;
+      ctx.textAlign = "center";
+      ctx.fillText(MSGS[i], bcx, bcy + b.fs * 0.36);
+      ctx.restore();
+    }
+
+    // 底部输入条
+    var ih = m.ph * 0.115;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "rgba(255,255,255,0.055)";
+    roundRect(ctx, m.x + 0.8, m.y + m.ph - ih - 0.8, m.pw - 1.6, ih, 14);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,205,220,0.6)";
+    ctx.font = "500 " + (L.fs * 0.8) + "px " + FONT_SC;
+    ctx.textAlign = "left";
+    ctx.fillText("发消息…", m.x + m.pw * 0.07, m.y + m.ph - ih * 0.42);
+    ctx.restore();
+  }
+
+  var msgSprites = [], msgSpriteKey = "";
+  function buildMsgSprites() {
+    var fs = W < 520 ? 11.2 : 13.2;
+    var key = W + "_" + fs;
+    if (msgSpriteKey === key) return;
+    msgSpriteKey = key;
+    msgSprites = [];
+    var K = 2;
+    for (var i = 0; i < NMSG; i++) {
+      var cv = document.createElement("canvas");
+      var g = cv.getContext("2d");
+      g.font = "600 " + (fs * K) + "px " + FONT_SC;
+      var tw = g.measureText(MSGS[i]).width;
+      var pad = fs * K * 1.7;
+      cv.width = Math.ceil(tw + pad * 2);
+      cv.height = Math.ceil(fs * K * 2.8);
+      g.font = "600 " + (fs * K) + "px " + FONT_SC;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.shadowColor = "rgba(255,86,138,0.85)";
+      g.shadowBlur = fs * K * 0.85;
+      g.fillStyle = "rgba(255,232,240,0.99)";
+      g.fillText(MSGS[i], cv.width / 2, cv.height / 2);
+      msgSprites.push(cv);
+    }
+  }
+
+  /* 心形参数点 */
+  function heartPt(i, n, s) {
+    var a = (i / n) * Math.PI * 2;
+    var hx = 16 * Math.pow(Math.sin(a), 3);
+    var hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    return { x: hx * s / 16, y: -hy * s / 16 };
+  }
+
+  function treeTopY() {
+    var ty = (TOP_Y + 0.055) - MID_Y;
+    var tz = ty * Math.sin(0.20), tyT = ty * Math.cos(0.20);
+    var tp = 2.55 / (2.55 - tz * 0.85);
+    return { x: CX, y: CY - tyT * tp * SC };
+  }
+
+  function stageVeil(t) {
+    var up = clamp01((t - 1.30) / 0.9);
+    var down = clamp01((t - (T_FLY0 - 0.30)) / 1.15);
+    var a = 0.74 * easeInOutCubic(up) * (1 - 0.86 * easeInOutCubic(down));
+    a *= 1 - 0.45 * clamp01((t - T_RISE0) / 1.2);
+    var hd = clamp01((t - (T_FLY0 + 3.0)) / 0.9) * (1 - clamp01((t - T_BURST) / 0.45));
+    if (hd > 0) a = a + (1 - a) * 0.22 * hd;
+    if (a <= 0.002) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "#070309";
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  function drawHeartTexts(t) {
+    if (t < T_FLY0) return;
+    buildMsgSprites();
+    var L = bubbleLayout();
+    var top = treeTopY();
+    var ocy = CY + SC * 0.03;
+    var Rbase = Math.min(SC * 0.46, W * 0.42, H * 0.36);
+    var HS = Math.min(SC * 0.22, W * 0.26);
+    var fs = W < 520 ? 11.2 : 13.2;
+
+    var riseE = easeInOutCubic(clamp01((t - T_RISE0) / 1.45));
+    var riseDy = (top.y + HS * 0.95 - ocy) * riseE;
+    var burstFade = 1 - clamp01((t - T_BURST) / 0.55);
+    var formK = clamp01((t - (T_FLY0 + 3.0)) / 1.5);
+    var beat = 1 + 0.04 * Math.sin(t * 3.4);
+
+    /* 1. 消息文字：绕树 → 聚拢并化为光点 */
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.textAlign = "center";
+    for (var i = 0; i < NMSG; i++) {
+      var S = T_FLY0 + i * FLY_GAP;
+      var p = t - S;
+      if (p <= 0) continue;
+      var start = L.list[i];
+      var sx0 = start.x + start.w / 2, sy0 = start.y + start.h / 2;
+      var a0 = (i / NMSG) * Math.PI * 2 + 0.55;
+      var R = Rbase * (1 + ((i % 2) ? 0.10 : -0.04));
+      var hp = heartPt(i, NMSG, HS);
+
+      var x, y, alpha, sc2 = 1;
+      if (p < FLY_FLY) {
+        var k1 = easeOutCubic(p / FLY_FLY);
+        var ex = CX + Math.cos(a0) * R, ey = ocy + Math.sin(a0) * R * 0.78;
+        x = sx0 + (ex - sx0) * k1;
+        y = sy0 + (ey - sy0) * k1 - Math.sin(k1 * Math.PI) * SC * 0.05;
+        alpha = 0.12 + 0.88 * k1;
+        sc2 = 0.9 + 0.1 * k1;
+      } else if (p < FLY_FLY + FLY_ORBIT) {
+        var q1 = p - FLY_FLY;
+        var ang = a0 + q1 * 0.92;
+        var rr = R + Math.sin(q1 * 2.4 + i * 0.7) * SC * 0.016;
+        x = CX + Math.cos(ang) * rr;
+        y = ocy + Math.sin(ang) * rr * 0.78;
+        alpha = 1;
+      } else {
+        var q2 = p - FLY_FLY - FLY_ORBIT;
+        var k2 = easeInOutCubic(clamp01(q2 / FLY_MERGE));
+        var angEnd = a0 + FLY_ORBIT * 0.92;
+        var ox2 = CX + Math.cos(angEnd) * R, oy2 = ocy + Math.sin(angEnd) * R * 0.78;
+        var tx = CX + hp.x * beat, ty2 = ocy + hp.y * beat;
+        x = ox2 + (tx - ox2) * k2;
+        y = oy2 + (ty2 - oy2) * k2 - Math.sin(k2 * Math.PI) * SC * 0.015;
+        alpha = 1 - 0.92 * k2;          // 文字聚拢途中化为光点
+        sc2 = 1 - 0.66 * k2;
+      }
+
+      if (riseE > 0) y += riseDy;
+      alpha *= burstFade;
+      if (alpha <= 0.03) continue;
+
+      var sp = msgSprites[i];
+      var dw = sp.width / 2 * sc2, dh = sp.height / 2 * sc2;
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.drawImage(sp, x - dw / 2, y - dh / 2, dw, dh);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
+    /* 2. 聚成的心：光点 + 柔光 + 描边 */
+    if (formK > 0.01 && t < T_BURST + 0.6) {
+      var ha = formK * burstFade * (1 + 0.35 * riseE);
+      var sc = (1 - 0.30 * riseE) * beat;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(CX, ocy + riseDy);
+      ctx.scale(sc, sc);
+
+      // 心形柔光
+      ctx.globalAlpha = ha * 0.55;
+      var hg2 = ctx.createRadialGradient(0, 0, 0, 0, 0, HS * 2.0);
+      hg2.addColorStop(0, "rgba(255,126,166,0.34)");
+      hg2.addColorStop(0.55, "rgba(255,60,110,0.12)");
+      hg2.addColorStop(1, "rgba(255,30,80,0)");
+      ctx.fillStyle = hg2;
+      ctx.beginPath();
+      ctx.arc(0, 0, HS * 2.0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 描边
+      ctx.globalAlpha = ha * 0.42;
+      ctx.strokeStyle = "rgba(255,176,204,0.8)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (var q = 0; q <= 96; q++) {
+        var qp = heartPt(q, 96, HS);
+        if (q === 0) ctx.moveTo(qp.x, qp.y); else ctx.lineTo(qp.x, qp.y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // 心形内部发光填充
+      ctx.globalAlpha = ha * 0.60;
+      var hf = ctx.createRadialGradient(0, -HS * 0.12, HS * 0.08, 0, -HS * 0.12, HS * 1.15);
+      hf.addColorStop(0, "rgba(255,196,214,0.62)");
+      hf.addColorStop(0.45, "rgba(255,96,144,0.34)");
+      hf.addColorStop(1, "rgba(255,40,90,0.06)");
+      ctx.fillStyle = hf;
+      ctx.fill();
+
+      // 心内点阵
+      for (var f2 = 1; f2 <= 3; f2++) {
+        var fk = 1 - f2 * 0.22;
+        var NQ = 26;
+        for (var e2 = 0; e2 < NQ; e2++) {
+          var ep = heartPt(e2, NQ, HS * fk);
+          var es = SC * 0.012 * (0.7 + 0.5 * Math.abs(Math.sin(t * 2.2 + e2)));
+          ctx.globalAlpha = ha * (0.22 - f2 * 0.04) * (0.6 + 0.4 * Math.sin(t * 2 + e2 * 1.3));
+          ctx.drawImage(sprites[0], ep.x - es * 0.5, ep.y - es * 0.5, es, es);
+        }
+      }
+
+      // 光点
+      var NP = 64;
+      for (var d2 = 0; d2 < NP; d2++) {
+        var dp = heartPt(d2, NP, HS);
+        var twk = 0.55 + 0.45 * Math.sin(t * 3.2 + d2 * 0.9);
+        var ds = SC * 0.016 * (0.8 + 0.6 * twk);
+        ctx.globalAlpha = ha * (0.75 + 0.55 * twk);
+        ctx.drawImage(sprites[d2 % 2 === 0 ? 1 : 2], dp.x - ds * 0.5, dp.y - ds * 0.5, ds, ds);
+      }
+      ctx.restore();
+    }
+
+    /* 3. 树顶绽放 */
+    if (t > T_BURST && t < T_BURST + 1.3) {
+      var bk = clamp01((t - T_BURST) / 1.3);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = (1 - bk) * 0.9;
+      var rr2 = SC * 0.14 * (1 + bk * 3.4);
+      var rg2 = ctx.createRadialGradient(top.x, top.y, 0, top.x, top.y, rr2);
+      rg2.addColorStop(0, "rgba(255,250,252,0.95)");
+      rg2.addColorStop(0.35, "rgba(255,140,180,0.5)");
+      rg2.addColorStop(1, "rgba(255,60,120,0)");
+      ctx.fillStyle = rg2;
+      ctx.beginPath();
+      ctx.arc(top.x, top.y, rr2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      if (!drawHeartTexts.burst) {
+        drawHeartTexts.burst = true;
+        spawnHearts(top.x, top.y, 24, 1.5);
+      }
+    }
   }
 
   /* ---------- 礼盒（纯代码绘制） ---------- */
@@ -595,19 +995,11 @@
       spawnHearts(cx, BASEY - bh * 1.1, 26, 1.35);
     }
 
-    if (t > 1.7 && !captionShown) {
-      captionShown = true;
-      var cap = document.getElementById("caption");
-      if (cap) cap.classList.add("on");
-      setTimeout(function () {
-        var d = document.getElementById("capDim");
-        if (d) d.style.opacity = "1";
-      }, 1400);
-    }
+    /* 文案触发已移至主循环 */
   }
 
   /* ---------- 主循环 ---------- */
-  var tLast = 0, time = 0, tStart = 0;
+  var tLast = 0, time = 0, tStart = 0, spinPhase = 0;
 
   function frame(now) {
     if (!tLast) { tLast = now; tStart = now; }
@@ -617,7 +1009,13 @@
     time = now / 1000;
     var el = (now - tStart) / 1000;
 
-    var auto = dragging ? 0 : 0.0017;
+    // 变速自转：多层正弦叠加，忽快忽慢但始终顺滑
+    spinPhase += dt * 0.0135;
+    var mul = 0.20
+      + 1.55 * Math.pow(0.5 + 0.5 * Math.sin(spinPhase * 1.0 - 1.1), 2.2)
+      + 0.35 * Math.sin(spinPhase * 2.35 + 0.6);
+    if (mul < 0.06) mul = 0.06;
+    var auto = dragging ? 0 : 0.0016 * mul;
     rot += (auto + rotVel) * dt;
     rotVel *= Math.pow(0.93, dt);
 
@@ -670,6 +1068,19 @@
     var tilt = 0.20, cosT = Math.cos(tilt), sinT = Math.sin(tilt);
     var camDist = 2.55;
 
+    // 树整体呼吸光晕
+    var breathe = 0.5 + 0.5 * Math.sin(time * 0.9);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.055 + 0.055 * breathe;
+    var ag = ctx.createRadialGradient(CX, CY + SC * 0.10, 0, CX, CY + SC * 0.10, SC * 0.78);
+    ag.addColorStop(0.00, "rgba(255,90,140,0.55)");
+    ag.addColorStop(0.45, "rgba(255,45,95,0.22)");
+    ag.addColorStop(1.00, "rgba(255,20,60,0)");
+    ctx.fillStyle = ag;
+    ctx.beginPath();
+    ctx.arc(CX, CY + SC * 0.10, SC * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+
     for (var j = 0; j < parts.length; j++) {
       var p = parts[j];
       var ap = clamp01((asm - p.d) / 0.7);
@@ -698,6 +1109,13 @@
       var alpha = tw * depth * (0.25 + 0.75 * ap);
       if (alpha < 0.03) continue;
 
+      // 外层柔光（隔个画一次，控制开销）
+      if ((j & 1) === 0) {
+        var hs = ds * 2.9;
+        ctx.globalAlpha = alpha * 0.20;
+        ctx.drawImage(sprites[p.si], sx - hs * 0.5, sy - hs * 0.5, hs, hs);
+      }
+      // 内核亮点
       ctx.globalAlpha = alpha > 0.95 ? 0.95 : alpha;
       ctx.drawImage(sprites[p.si], sx - ds * 0.5, sy - ds * 0.5, ds, ds);
     }
@@ -741,7 +1159,27 @@
         ctx.fillRect(0, 0, W, H);
         ctx.globalAlpha = 1;
       }
-      drawGift(time);
+      var gk = 1 - easeInOutCubic(clamp01((gift.t - 1.15) / 0.95));
+      if (gk > 0.02) {
+        ctx.save();
+        ctx.translate(CX, BASEY);
+        ctx.scale(gk, gk);
+        ctx.translate(-CX, -BASEY);
+        drawGift(time);
+        ctx.restore();
+      }
+      if (!captionShown && gift.t > T_CAPTION) {
+        captionShown = true;
+        var cap = document.getElementById("caption");
+        if (cap) cap.classList.add("on");
+        setTimeout(function () {
+          var d = document.getElementById("capDim");
+          if (d) d.style.opacity = "1";
+        }, 1500);
+      }
+      stageVeil(gift.t);
+      drawPhone(gift.t);
+      drawHeartTexts(gift.t);
     }
 
     /* 开场暗场 */
@@ -768,7 +1206,7 @@
   var hudEl = document.getElementById("hud");
   setTimeout(function () { if (introEl) introEl.classList.add("on"); }, 350);
   setTimeout(function () { if (introEl) introEl.classList.remove("on"); }, 3100);
-  setTimeout(function () { if (hudEl) hudEl.classList.remove("off"); }, 3400);
+  setTimeout(function () { if (hudEl && !gift.active) hudEl.classList.remove("off"); }, 3400);
   setTimeout(function () {
     if (!gift.active) triggerGift(CX, H * 0.62);
   }, 6500);
