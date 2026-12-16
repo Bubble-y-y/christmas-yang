@@ -64,6 +64,19 @@
   }
   .hud-tip { margin-top: 2vh; font-size: clamp(10px, 1.9vw, 13px); letter-spacing: 0.17em; color: rgba(255, 190, 212, 0.45); }
 
+  .snd {
+    position: fixed; right: 14px; top: 14px; z-index: 30;
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; color: #ffd9e6; cursor: pointer;
+    background: rgba(255, 110, 155, 0.14);
+    border: 1px solid rgba(255, 150, 185, 0.35);
+    opacity: 0; pointer-events: none; transition: opacity 0.5s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .snd.on { opacity: 1; pointer-events: auto; }
+  .snd.muted { color: rgba(255, 217, 230, 0.45); }
+
   .caption {
     position: fixed; left: 0; right: 0; bottom: calc(2.6vh + env(safe-area-inset-bottom, 0px));
     z-index: 5; text-align: center; padding: 0 6vw; pointer-events: none;
@@ -97,6 +110,8 @@
   <div class="hud-sub"><span class="heart">♥</span><span class="name">阳锡琛</span><span class="heart">♥</span></div>
   <div class="hud-tip" id="tip">轻触屏幕 · 拆 开 礼 物</div>
 </div>
+
+<div class="snd" id="snd">♪</div>
 
 <div class="caption" id="caption">
   <div class="cap-name">阳锡琛</div>
@@ -314,6 +329,8 @@
     gift.t = 0;
     var hud = document.getElementById("hud");
     if (hud) hud.classList.add("off");
+    var sb = document.getElementById("snd");
+    if (sb) sb.classList.add("on");
     var cap = document.getElementById("caption");
     if (cap) cap.classList.remove("on");
     var d = document.getElementById("capDim");
@@ -327,6 +344,7 @@
   var rot = 0, rotVel = 0.0, dragging = false, lastX = 0, moved = 0;
 
   function down(e) {
+    initAudio();
     dragging = true; moved = 0;
     lastX = e.clientX;
     if (!gift.active) triggerGift(e.clientX, e.clientY);
@@ -341,6 +359,18 @@
     rotVel = dx * 0.0035;
   }
   function up() { dragging = false; }
+
+  var sndBtn = document.getElementById("snd");
+  var muted = false;
+  if (sndBtn) {
+    sndBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      muted = !muted;
+      if (master) master.gain.value = muted ? 0 : 0.9;
+      sndBtn.classList.toggle("muted", muted);
+      sndBtn.textContent = muted ? "✕" : "♪";
+    });
+  }
 
   canvas.addEventListener("pointerdown", down);
   window.addEventListener("pointermove", move);
@@ -401,6 +431,116 @@
     g.closePath();
   }
 
+
+
+  /* ---------- 声音（Web Audio 合成，无需音频文件） ---------- */
+  var AC = null, master = null, noiseBuf = null;
+  var musicOn = false, mIdx = 0, mBase = 0, BEAT = 0.30, CYCLE_BEATS = 32;
+  var NOTE = { C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.0, C6: 1046.5 };
+  var MEL = [
+    [0, "E5"], [1, "E5"], [2, "E5"], [3, "E5"], [4, "E5"], [5, "E5"],
+    [6, "E5"], [8, "G5"], [10, "C5"], [11, "D5"], [12, "E5"],
+    [14, "F5"], [16, "F5"], [17, "F5"], [18, "F5"], [19, "F5"],
+    [20, "E5"], [23, "E5"], [24, "D5"], [26, "E5"], [27, "D5"], [28, "G5"]
+  ];
+
+  function initAudio() {
+    if (AC) { if (AC.state === "suspended") AC.resume(); return; }
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    try { AC = new C(); } catch (e) { AC = null; return; }
+    master = AC.createGain();
+    master.gain.value = 0.9;
+    master.connect(AC.destination);
+    // 噪声缓冲（飞出的气息声）
+    try {
+      noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.6, AC.sampleRate);
+      var nd = noiseBuf.getChannelData(0);
+      for (var i2 = 0; i2 < nd.length; i2++) nd[i2] = (Math.random() * 2 - 1) * 0.6;
+    } catch (e2) { noiseBuf = null; }
+    if (AC.state === "suspended") AC.resume();
+    musicOn = true;
+    mBase = AC.currentTime + 0.15;
+    mIdx = 0;
+  }
+
+  function tone(freq, dur, vol, type, at, detune) {
+    if (!AC) return;
+    var t0 = at === undefined ? AC.currentTime : at;
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || "sine";
+    o.frequency.setValueAtTime(freq, t0);
+    if (detune) o.detune.setValueAtTime(detune, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0 + dur + 0.06);
+  }
+
+  function sfxBubble() {
+    if (!AC) return;
+    var f = 700 + Math.random() * 120;
+    tone(f, 0.16, 0.085, "sine");
+    tone(f * 1.55, 0.10, 0.030, "sine", AC.currentTime + 0.025);
+  }
+
+  function sfxWhoosh(vol) {
+    if (!AC || !noiseBuf) return;
+    var t0 = AC.currentTime;
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    var bp = AC.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(420, t0);
+    bp.frequency.exponentialRampToValueAtTime(1550, t0 + 0.34);
+    bp.Q.value = 1.1;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.045, t0 + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.40);
+    src.connect(bp); bp.connect(g); g.connect(master);
+    src.start(t0); src.stop(t0 + 0.45);
+  }
+
+  function sfxChime() {
+    if (!AC) return;
+    var t0 = AC.currentTime;
+    tone(NOTE.C5, 1.1, 0.075, "sine", t0);
+    tone(NOTE.E5, 1.0, 0.062, "sine", t0 + 0.16);
+    tone(NOTE.G5, 1.2, 0.058, "sine", t0 + 0.34);
+    tone(NOTE.C6, 1.2, 0.040, "sine", t0 + 0.52);
+  }
+
+  function sfxBurst() {
+    if (!AC) return;
+    var t0 = AC.currentTime;
+    var seq = [NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6, NOTE.G5, NOTE.C6];
+    for (var i3 = 0; i3 < seq.length; i3++) {
+      tone(seq[i3], 1.0 - i3 * 0.06, 0.070 - i3 * 0.006, "sine", t0 + i3 * 0.10);
+      tone(seq[i3] * 2, 0.5, 0.018, "sine", t0 + i3 * 0.10);
+    }
+  }
+
+  function bellNote(freq, at, vol) {
+    if (!AC) return;
+    tone(freq, 1.25, vol, "sine", at);
+    tone(freq * 2.02, 0.55, vol * 0.28, "sine", at, 6);
+  }
+
+  function musicPump() {
+    if (!AC || !musicOn) return;
+    var horizon = AC.currentTime + 0.75;
+    var guard = 0;
+    while (guard++ < 40) {
+      var n = MEL[mIdx];
+      var at = mBase + n[0] * BEAT;
+      if (at > horizon) break;
+      bellNote(NOTE[n[1]], at, 0.115);
+      mIdx++;
+      if (mIdx >= MEL.length) { mIdx = 0; mBase += CYCLE_BEATS * BEAT; }
+    }
+  }
 
   /* ---------- 微信对话框 + 消息成心 ---------- */
   var MSGS = [
@@ -1000,6 +1140,8 @@
 
   /* ---------- 主循环 ---------- */
   var tLast = 0, time = 0, tStart = 0, spinPhase = 0;
+  var sfxMsg = 0, sfxFly = 0, sfxChimeDone = false, sfxBurstDone = false;
+
 
   function frame(now) {
     if (!tLast) { tLast = now; tStart = now; }
@@ -1159,6 +1301,13 @@
         ctx.fillRect(0, 0, W, H);
         ctx.globalAlpha = 1;
       }
+      if (gift.active) {
+        while (sfxMsg < NMSG && gift.t >= MSG_T0 + sfxMsg * MSG_GAP) { sfxBubble(); sfxMsg++; }
+        while (sfxFly < NMSG && gift.t >= T_FLY0 + sfxFly * FLY_GAP) { sfxWhoosh(sfxFly % 2 ? 0.030 : 0.048); sfxFly++; }
+        if (!sfxChimeDone && gift.t >= T_FLY0 + 3.0) { sfxChimeDone = true; sfxChime(); }
+        if (!sfxBurstDone && gift.t >= T_BURST) { sfxBurstDone = true; sfxBurst(); }
+      }
+      musicPump();
       var gk = 1 - easeInOutCubic(clamp01((gift.t - 1.15) / 0.95));
       if (gk > 0.02) {
         ctx.save();
